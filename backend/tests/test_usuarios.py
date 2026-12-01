@@ -123,3 +123,14 @@ def test_el_ejemplo_del_repositorio_es_json_valido():
     ejemplo = Path(__file__).resolve().parents[1] / "usuarios.ejemplo.json"
     datos = json.loads(ejemplo.read_text(encoding="utf-8"))
     assert [u["clientes"] for u in datos["usuarios"]] == [["ficosa"], ["hbpo"]]
+
+
+def test_archivo_guardado_con_bom_del_bloc_de_notas(entorno):
+    from app.config import config
+    from app.usuarios import buscar_usuario
+    _, hash_ = entorno
+    texto = json.dumps({"usuarios": [{"usuario": "ficosa", "rol": "cliente",
+                                      "clientes": ["ficosa"], "hash": hash_}]})
+    config.usuarios_archivo.write_text(texto, encoding="utf-8-sig")
+    os.utime(config.usuarios_archivo, ns=(1, 2 * 10**18))
+    assert buscar_usuario("ficosa") is not None

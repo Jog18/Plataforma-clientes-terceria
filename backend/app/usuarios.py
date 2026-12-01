@@ -61,7 +61,8 @@ def _leer_archivo(ruta: Path) -> dict[str, Usuario]:
     from app.seguridad.contrasenas import es_hash_valido
 
     try:
-        contenido = json.loads(ruta.read_text(encoding="utf-8"))
+        # utf-8-sig: el Bloc de notas de Windows a veces agrega una marca (BOM) al inicio.
+        contenido = json.loads(ruta.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError) as error:
         log.error("No se pudo leer %s: %s", ruta, error)
         return {}
