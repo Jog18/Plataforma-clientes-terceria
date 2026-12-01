@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from app import dependencias
 from app.clientes import CLIENTES
+from app.config import config as CONFIG
 from app.dependencias import obtener_fuente, usuario_actual
 from app.main import app
 from app.usuarios import ROL_ADMIN, ROL_CLIENTE, Usuario
@@ -53,6 +54,7 @@ def como():
 def test_admin_ve_los_dos_clientes(como):
     lista = como(ADMIN).get("/api/clientes").json()
     assert [c["clave"] for c in lista] == ["hbpo", "ficosa"]
+    assert all(v["excel"] is True for c in lista for v in c["vistas"])
     assert [v["clave"] for v in lista[1]["vistas"]] == ["ficosa", "arnes"]
 
 
@@ -106,9 +108,50 @@ def test_cliente_o_vista_inexistentes(como):
     assert c.get("/api/datos?cliente=hbpo&vista=arnes").status_code == 404
 
 
-def test_excel_de_ficosa_todavia_no(como):
+def _libro(res):
+    from io import BytesIO
+    from openpyxl import load_workbook
+    return load_workbook(BytesIO(res.content))
+
+
+def test_excel_de_ficosa_con_el_formato_estandar(como):
     res = como(ADMIN).get("/api/excel?cliente=ficosa&desde=2026-11-04&hasta=2026-11-04")
-    assert res.status_code == 400
+    assert res.status_code == 200
+    assert 'filename="inspeccion_ficosa_2026-11-04.xlsx"' in res.headers["content-disposition"]
+    libro = _libro(res)
+    assert libro.sheetnames == ["Ficosa", "Resumen"]
+    hoja = libro["Ficosa"]
+    encabezado = [c.value for c in hoja[1]]
+    assert encabezado[:7] == ["FECHA", "HORA", "TURNO", "NUMERO DE PARTE", "CANTIDAD INSPECCIONADA",
+                              "FECHA DE PRODUCCION", "SERIAL"]
+    assert "RAYÓN" in encabezado and encabezado[-5:] == [
+        "CANTIDAD DE PIEZAS INSPECCIONADAS", "SCRAP", "%SCRAP", "TOTAL DE PIEZAS OK", "COMENTARIOS"]
+    fila = dict(zip(encabezado, [c.value for c in hoja[2]]))
+    assert (fila["NUMERO DE PARTE"], fila["CANTIDAD INSPECCIONADA"], fila["RAYÓN"], fila["SCRAP"]) == (
+        "8MB857410G9B9", 1, 1, 1)
+    total = dict(zip(encabezado, [c.value for c in hoja[5]]))
+    assert (total["FECHA"], total["SCRAP"], total["TOTAL DE PIEZAS OK"]) == ("Total", 3, 0)
+    assert libro["Resumen"]["B6"].value == "Contenedores inspeccionados"
+
+
+def test_excel_de_arnes_retrabajo_por_lado(como):
+    res = como(ADMIN).get("/api/excel?cliente=ficosa&vista=arnes&desde=2026-04-16&hasta=2026-04-16")
+    assert res.status_code == 200
+    assert 'filename="inspeccion_ficosa_arnes_2026-04-16.xlsx"' in res.headers["content-disposition"]
+    libro = _libro(res)
+    assert libro.sheetnames == ["Arnés", "Resumen"]
+    hoja = libro["Arnés"]
+    encabezado = [c.value for c in hoja[1]]
+    assert "RETRABAJO RH" in encabezado
+    fila = dict(zip(encabezado, [c.value for c in hoja[2]]))
+    assert (fila["SERIAL"], fila["RETRABAJO RH"], fila["SCRAP"], fila["TOTAL DE PIEZAS OK"]) == ("1", 1, 0, 1)
+    assert libro["Resumen"]["B6"].value == "Arneses inspeccionados"
+    assert libro["Resumen"]["E11"].value == "Retrabajo RH"
+    # Filtros del tablero: lado y PKN.
+    c = como(ADMIN)
+    base = "/api/excel?cliente=ficosa&vista=arnes&desde=2026-04-16&hasta=2026-04-16"
+    assert _libro(c.get(base + "&defecto=RH"))["Arnés"].max_row == 3
+    assert _libro(c.get(base + "&parte=999"))["Arnés"].max_row == 2   # solo encabezado y Total
 
 
 def test_clientes_sin_sesion_da_401():
@@ -134,3 +177,10 @@ def test_respuestas_grandes_van_comprimidas(como):
         FICOSA = original
     assert res.status_code == 200
     assert res.headers.get("content-encoding") == "gzip"
+
+
+def test_excel_con_demasiados_registros_explica_el_limite(como, monkeypatch):
+    monkeypatch.setattr(CONFIG, "excel_max_filas", 2)
+    res = como(ADMIN).get("/api/excel?cliente=ficosa&desde=2026-11-04&hasta=2026-11-04")
+    assert res.status_code == 400
+    assert "máximo" in res.json()["detail"]

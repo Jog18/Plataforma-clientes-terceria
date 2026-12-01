@@ -41,6 +41,11 @@ class Config(BaseSettings):
     # esto (segundos): protege la cuota de Google si se pulsa muchas veces.
     refresco_minimo_segundos: int = 10
 
+    # Máximo de registros por descarga de Excel. Armar el archivo gasta memoria
+    # (unos 6 MB por cada mil filas); Render gratis tiene 512 MB. Ficosa junta
+    # ~150 registros por día, así que 10 mil alcanzan para más de dos meses.
+    excel_max_filas: int = 10000
+
     # Pestañas que usa el dashboard.
     pestana_inspeccion: str = "Inspeccion HBPO"
     pestana_defectos: str = "Detalle Defectos"

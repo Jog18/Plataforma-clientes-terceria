@@ -45,7 +45,7 @@ def clientes(usuario: Usuario = Depends(usuario_actual)):
         {
             "clave": c.clave,
             "nombre": c.nombre,
-            "vistas": [{"clave": v.clave, "nombre": v.nombre, "excel": v.excel} for v in c.vistas],
+            "vistas": [{"clave": v.clave, "nombre": v.nombre, "excel": v.excel is not None} for v in c.vistas],
         }
         for c in clientes_visibles(usuario)
     ]
@@ -88,15 +88,28 @@ def excel(
 
     turno, parte y defecto son los filtros opcionales del tablero.
     """
-    if not vista.excel:
+    if vista.excel is None:
         raise HTTPException(status_code=400, detail="La descarga en Excel de esta vista todavía no está lista.")
     if hasta < desde:
         raise HTTPException(status_code=400, detail="La fecha final es anterior a la inicial.")
     paquete = _leer_paquete(vista, fuente)
-    filas = reporte_excel.filtrar(paquete["filas"], desde.isoformat(), hasta.isoformat(),
+    datos_excel = vista.excel(paquete)
+    filas = reporte_excel.filtrar(datos_excel.filas, desde.isoformat(), hasta.isoformat(),
                                   turno, parte, defecto)
-    contenido = reporte_excel.armar_libro(filas, paquete["defectos"], cliente.nombre)
-    nombre = f"inspeccion_{cliente.nombre.lower()}_{desde}"
+    if len(filas) > config.excel_max_filas:
+        raise HTTPException(
+            status_code=400,
+            detail=(f"El rango tiene {len(filas):,} registros y el máximo por archivo es "
+                    f"{config.excel_max_filas:,}. Elige un rango más corto."),
+        )
+    # Hoja con el nombre del cliente; si tiene varias vistas, el de la vista (Ficosa, Arnés).
+    titulo = cliente.nombre if len(cliente.vistas) == 1 else vista.nombre
+    contenido = reporte_excel.armar_libro(filas, datos_excel.catalogo, titulo,
+                                          prefijo_defecto=datos_excel.prefijo_defecto,
+                                          unidad=datos_excel.unidad,
+                                          titulo_barras=datos_excel.titulo_barras)
+    nombre = f"inspeccion_{cliente.clave}" + (f"_{vista.clave}" if vista.clave != cliente.clave and len(cliente.vistas) > 1 else "")
+    nombre += f"_{desde}"
     if hasta != desde:
         nombre += f"_a_{hasta}"
     return Response(
