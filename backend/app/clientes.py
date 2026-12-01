@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from app.config import config
-from app.servicios import ficosa, inspeccion
+from app.servicios import excel, ficosa, inspeccion
 
 
 @dataclass(frozen=True)
@@ -23,7 +23,8 @@ class Vista:
     nombre: str                      # como se muestra en el botón
     pestanas: tuple[str, ...]        # pestañas del Sheet, en el orden que espera `construir`
     construir: Callable[..., dict]   # recibe las filas de cada pestaña y regresa el paquete
-    excel: bool = False              # ¿ya tiene descarga en Excel?
+    # Convierte el paquete al formato estándar del Excel (None = sin Excel).
+    excel: Callable[[dict], "excel.DatosExcel"] | None = None
 
 
 @dataclass(frozen=True)
@@ -51,7 +52,7 @@ CLIENTES: dict[str, Cliente] = {
                 nombre="Inspección",
                 pestanas=(config.pestana_inspeccion, config.pestana_defectos),
                 construir=inspeccion.construir_paquete,
-                excel=True,
+                excel=excel.formato_hbpo,
             ),
         ),
     ),
@@ -61,9 +62,9 @@ CLIENTES: dict[str, Cliente] = {
         sheet_id=config.ficosa_sheet_id,
         vistas=(
             Vista(clave="ficosa", nombre="Ficosa", pestanas=("Ficosa",),
-                  construir=ficosa.construir_paquete_ficosa),
+                  construir=ficosa.construir_paquete_ficosa, excel=excel.formato_ficosa),
             Vista(clave="arnes", nombre="Arnés", pestanas=("Arnes",),
-                  construir=ficosa.construir_paquete_arnes),
+                  construir=ficosa.construir_paquete_arnes, excel=excel.formato_arnes),
         ),
     ),
 }

@@ -787,7 +787,14 @@
     $("csvDescargar").disabled = true;
     return fetch(url, { credentials: "same-origin" }).then(function (res) {
       if (res.status === 401) { window.location.replace("/login"); throw new Error("sesión"); }
-      if (!res.ok) throw new Error("HTTP " + res.status);
+      if (!res.ok) {
+        // El servidor explica algunos rechazos (por ejemplo, un rango demasiado grande).
+        return res.json().catch(function () { return {}; }).then(function (j) {
+          var e = new Error("HTTP " + res.status);
+          if (typeof j.detail === "string") e.detalle = j.detail;
+          throw e;
+        });
+      }
       var nombre = (/filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "") || [])[1] || "inspeccion.xlsx";
       return res.blob().then(function (blob) {
         var a = document.createElement("a");
@@ -856,7 +863,7 @@
       $("dlgCsv").close();
     }).catch(function (err) {
       if (err.message === "sesión") return;
-      $("csvAviso").textContent = "No se pudo generar el Excel. Intenta de nuevo.";
+      $("csvAviso").textContent = err.detalle || "No se pudo generar el Excel. Intenta de nuevo.";
       $("csvAviso").hidden = false;
     });
   });

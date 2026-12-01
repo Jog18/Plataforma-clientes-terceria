@@ -15,7 +15,14 @@ FECHA y HORA son las reales de captura. FECHA DE PRODUCCION es la fecha en que s
 produjo el lote inspeccionado (misma columna de la hoja).
 Los registros se eligen por el día del tablero (de 6:00 a 5:59).
 Reglas HBPO: scrap = NOK, OK = inspeccionadas - NOK.
+
+Ficosa y Arnés usan el mismo formato (estándar del equipo, Jesús 2026-12-01).
+Las funciones `formato_*` convierten sus filas a la forma de HBPO:
+    Ficosa  1 por contenedor; SERIAL = PKN; SCRAP = NOK; un defecto por columna.
+    Arnés   1 por arnés; SERIAL = PKN; SCRAP = 0; columnas "RETRABAJO <lado>".
 """
+
+from dataclasses import dataclass, field
 
 from datetime import date, time
 from io import BytesIO
@@ -63,6 +70,53 @@ LINEA = Side(style="thin", color="A6A6A6")
 BORDE = Border(left=LINEA, right=LINEA, top=LINEA, bottom=LINEA)
 
 
+# ---- formato estándar por vista --------------------------------------------------
+
+@dataclass
+class DatosExcel:
+    """Lo que necesita armar_libro, ya en la forma de HBPO."""
+    filas: list[dict]
+    catalogo: list[str]                 # columnas de defecto, en orden
+    prefijo_defecto: str = ""           # se antepone al encabezado: "RETRABAJO RH"
+    unidad: str = "Piezas"              # para la hoja Resumen
+    titulo_barras: str = "Scrap por tipo de defecto (piezas)"
+    extra: dict = field(default_factory=dict)
+
+
+def formato_hbpo(paquete: dict) -> DatosExcel:
+    return DatosExcel(filas=paquete["filas"], catalogo=paquete["defectos"])
+
+
+def formato_ficosa(paquete: dict) -> DatosExcel:
+    filas = [{
+        "fecha": r["fecha"], "dia_produccion": r["dia_produccion"], "hora": r["hora"],
+        "turno": r["turno"], "parte": r["parte"], "insp": r["insp"],
+        "fecha_produccion": None, "serial": r["pkn"],
+        "defectos": [{"defecto": d["defecto"], "cantidad": 1} for d in r["defectos"]],
+        "nok": r["nok"], "scrap": r["nok"], "ok": r["ok"], "comentarios": r["comentarios"],
+    } for r in paquete["filas"]]
+    return DatosExcel(filas=filas, catalogo=paquete["defectos"], unidad="Contenedores",
+                      titulo_barras="NOK por tipo de defecto (contenedores)")
+
+
+def formato_arnes(paquete: dict) -> DatosExcel:
+    filas = []
+    for r in paquete["filas"]:
+        lado = r["lado"] or "SIN LADO"
+        filas.append({
+            "fecha": r["fecha"], "dia_produccion": r["dia_produccion"], "hora": r["hora"],
+            "turno": r["turno"], "parte": "", "insp": r["insp"],
+            "fecha_produccion": None, "serial": r["pkn"],
+            # El defecto es el lado, igual que en el tablero (filtro "Lado").
+            "defectos": [{"defecto": lado, "cantidad": 1}] if r["retrabajo"] else [],
+            "nok": 0, "scrap": 0, "ok": r["ok"], "comentarios": r["comentarios"],
+            "busqueda": r["pkn"],
+        })
+    catalogo = sorted({d["defecto"] for f in filas for d in f["defectos"]})
+    return DatosExcel(filas=filas, catalogo=catalogo, prefijo_defecto="RETRABAJO ",
+                      unidad="Arneses", titulo_barras="Retrabajo por lado (arneses)")
+
+
 def filtrar(filas: list[dict], desde: str, hasta: str, turno: str = "",
             parte: str = "", defecto: str = "") -> list[dict]:
     """Mismo filtro que el diálogo del tablero.
@@ -79,7 +133,8 @@ def filtrar(filas: list[dict], desde: str, hasta: str, turno: str = "",
             continue
         if turno and r["turno"] != turno:
             continue
-        if parte and parte not in r["parte"].upper():
+        # En Arnés se busca por PKN (el tablero filtra "PKN" en ese campo).
+        if parte and parte not in r.get("busqueda", r["parte"]).upper():
             continue
         if defecto and not any(d["defecto"] == defecto and d["cantidad"] > 0 for d in r["defectos"]):
             continue
@@ -101,14 +156,16 @@ def _hora(texto: str):
         return texto
 
 
-def armar_libro(filas: list[dict], catalogo_defectos: list[str], titulo_hoja: str = "Inspeccion") -> bytes:
+def armar_libro(filas: list[dict], catalogo_defectos: list[str], titulo_hoja: str = "Inspeccion",
+                prefijo_defecto: str = "", unidad: str = "Piezas",
+                titulo_barras: str = "Scrap por tipo de defecto (piezas)") -> bytes:
     """Regresa el archivo .xlsx (en bytes) con el formato del reporte."""
     libro = Workbook()
     hoja = libro.active
     hoja.title = titulo_hoja[:31]
 
     columnas = (COLS_INICIO
-                + [(d, BLANCO, ROJO, True, 7) for d in catalogo_defectos]
+                + [(prefijo_defecto + d, BLANCO, ROJO, True, 7) for d in catalogo_defectos]
                 + COLS_FINAL)
 
     # Encabezado.
@@ -184,7 +241,8 @@ def armar_libro(filas: list[dict], catalogo_defectos: list[str], titulo_hoja: st
     hoja.sheet_properties.pageSetUpPr.fitToPage = True
     hoja.print_title_rows = "1:1"
 
-    _hoja_resumen(libro, hoja, fila, col_def, catalogo_defectos, col_insp2, (tot_insp, tot_ok, tot_nok))
+    _hoja_resumen(libro, hoja, fila, col_def, catalogo_defectos, col_insp2, (tot_insp, tot_ok, tot_nok),
+                  prefijo_defecto, unidad, titulo_barras)
 
     salida = BytesIO()
     libro.save(salida)
@@ -240,7 +298,9 @@ def _encabezado_azul(hoja, rango: str, textos: tuple[str, str]) -> None:
 
 
 def _hoja_resumen(libro, datos, fila_total: int, col_def: int,
-                  catalogo: list[str], col_insp2: int, totales: tuple[int, int, int]) -> None:
+                  catalogo: list[str], col_insp2: int, totales: tuple[int, int, int],
+                  prefijo_defecto: str = "", unidad: str = "Piezas",
+                  titulo_barras: str = "Scrap por tipo de defecto (piezas)") -> None:
     h = libro.create_sheet("Resumen")       # queda justo después de la de datos
     ref = "'" + datos.title.replace("'", "''") + "'!"
     letra = get_column_letter
@@ -261,9 +321,9 @@ def _hoja_resumen(libro, datos, fila_total: int, col_def: int,
     # 2. KPIs.
     _encabezado_azul(h, "B5:C5", ("Indicador", "Valor"))
     kpis = [
-        ("Piezas inspeccionadas", f"={ref}{letra(col_insp2)}{fila_total}"),
-        ("Piezas OK", f"={ref}{letra(col_insp2 + 3)}{fila_total}"),
-        ("Piezas scrap", f"={ref}{letra(col_insp2 + 1)}{fila_total}"),
+        (f"{unidad} inspeccionad{'os' if unidad != 'Piezas' else 'as'}", f"={ref}{letra(col_insp2)}{fila_total}"),
+        (f"{unidad} OK", f"={ref}{letra(col_insp2 + 3)}{fila_total}"),
+        (f"{unidad} scrap", f"={ref}{letra(col_insp2 + 1)}{fila_total}"),
         ("% Scrap", "=IF(C6=0,0,C8/C6)"),
     ]
     for i, (nombre, formula) in enumerate(kpis, start=6):
@@ -279,17 +339,19 @@ def _hoja_resumen(libro, datos, fila_total: int, col_def: int,
             c.border = Border(top=LINEA_RESUMEN, bottom=LINEA_RESUMEN)
 
     # 3. Resultado (fuente de la dona).
-    _encabezado_azul(h, "E5:F5", ("Resultado", "Piezas"))
+    _encabezado_azul(h, "E5:F5", ("Resultado", unidad))
     for i, (nombre, formula) in enumerate([("OK", "=C7"), ("Scrap", "=C8")], start=6):
         h.cell(row=i, column=5, value=nombre)
         h.cell(row=i, column=6, value=formula).number_format = "#,##0"
 
     # 4. Defectos (fuente de las barras), uno por defecto del catálogo.
-    _encabezado_azul(h, "E10:F10", ("Tipo de defecto", "Piezas"))
+    _encabezado_azul(h, "E10:F10", ("Tipo de defecto" if not prefijo_defecto else "Lado", unidad))
     orden = orden_defectos_resumen(catalogo)
     for i, d in enumerate(orden, start=11):
         col = col_def + catalogo.index(d)
-        h.cell(row=i, column=5, value=nombre_defecto_resumen(d))
+        # Arnés: "Retrabajo RH" (el lado se queda en mayúsculas).
+        nombre = (prefijo_defecto.strip().capitalize() + " " + d) if prefijo_defecto else nombre_defecto_resumen(d)
+        h.cell(row=i, column=5, value=nombre)
         h.cell(row=i, column=6, value=f"={ref}{letra(col)}{fila_total}").number_format = "#,##0"
     fin_def = 10 + max(len(orden), 1)
 
@@ -330,7 +392,7 @@ def _hoja_resumen(libro, datos, fila_total: int, col_def: int,
                                            showLegendKey=False, showPercent=False,
                                            txPr=_texto_grafica(9, "000000"))
     barras.legend = None
-    barras.title = "Scrap por tipo de defecto (piezas)"
+    barras.title = titulo_barras
     barras.title.tx.rich.p[0].pPr = ParagraphProperties(defRPr=CharacterProperties(sz=1300, b=True))
     barras.title.overlay = False                     # título arriba, sin tapar el eje
     barras.x_axis.scaling.orientation = "maxMin"     # Daño arriba

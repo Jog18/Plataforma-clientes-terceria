@@ -5,6 +5,11 @@ con número tienen etiqueta en GitHub (pestaña *Tags*).
 
 ## Sin versión todavía
 
+- Fase 5 (Ficosa), paso E: Descargar Excel también en Ficosa y Arnés, con el
+  mismo formato estándar de HBPO (hoja de datos + Resumen). SERIAL = PKN;
+  SCRAP = contenedores NOK; en Arnés las columnas de defecto son "RETRABAJO
+  <lado>" y SCRAP queda en 0. Máximo 10,000 registros por archivo (si el rango
+  es más grande, el diálogo lo explica).
 - Fase 5 (Ficosa), paso D: el tablero muestra Ficosa. El administrador elige
   el cliente arriba del tablero; Ficosa tiene dos vistas, **Ficosa** (por
   contenedor: OK, NOK, % NOK, pareto de defectos, top de partes) y **Arnés**
