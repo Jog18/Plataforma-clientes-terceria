@@ -1,15 +1,18 @@
-// Dashboard de calidad HBPO.
+// Tablero de calidad (HBPO, Ficosa y Arnés).
 //
-// Pide los registros limpios a /api/datos y calcula aquí KPIs, pareto,
-// tendencias y tablas, para que los filtros respondan al instante.
+// Pide los registros limpios a /api/datos?cliente=..&vista=.. y calcula aquí
+// KPIs, pareto, tendencias y tablas, para que los filtros respondan al instante.
+// Las tres vistas usan el mismo tablero; cambian las palabras (TEXTOS) y lo
+// que se mide como "malo": scrap en HBPO, NOK en Ficosa, retrabajo en Arnés.
 //
 // Seguridad: todo texto que viene de la hoja (partes, defectos, comentarios,
 // seriales) se mete al DOM con textContent o como nodos; nunca con innerHTML.
 // Las gráficas SVG se construyen con createElementNS por la misma razón.
 //
 // Reglas de negocio (ya aplicadas por el backend en cada fila):
-//   scrap = nok, retrabajo = insp (todo lo inspeccionado se retrabaja),
-//   ok = insp - nok.
+//   HBPO    scrap = nok, retrabajo = insp, ok = insp - nok.
+//   Ficosa  cada fila = 1 contenedor; nok = 1 si STATUS es NOK.
+//   Arnés   cada fila = 1 arnés; retrabajo = 1 si STATUS es OK RETRABAJO.
 
 (function () {
   "use strict";
@@ -128,6 +131,117 @@
     return el;
   }
 
+  // ---- vistas -----------------------------------------------------------------
+
+  var TEXTOS = {
+    inspeccion: {
+      insp: "Piezas inspeccionadas", inspCorto: "Inspeccionadas", ok: "Piezas OK",
+      malo: "Scrap", maloLargo: "Scrap (pzs NOK)", maloDesc: "Piezas rechazadas",
+      pareto: "Pareto de defectos", paretoLeyenda: "Piezas con defecto",
+      paretoCap: "Piezas con cada tipo de defecto y porcentaje acumulado. Clic en una barra para filtrar por defecto.",
+      def: "Defecto", defKpi: "Defecto principal", defKpiCant: "Pzs defecto principal",
+      parte: "Número de parte", partesKpi: true,
+      top: "Top 15 números de parte por scrap", topCap: "Partes con más piezas rechazadas. Clic en una parte para filtrar.",
+      topCampo: "parte", topEnc: "Número de parte", validacion: true,
+      pie: "Cifras calculadas en vivo a partir de la hoja de inspección. Scrap = piezas NOK; retrabajo = piezas inspeccionadas."
+    },
+    ficosa: {
+      insp: "Contenedores inspeccionados", inspKpi: "Cont. inspeccionados", inspCorto: "Inspeccionados", ok: "Contenedores OK",
+      malo: "NOK", maloLargo: "Contenedores NOK", maloDesc: "Contenedores rechazados",
+      pareto: "Pareto de defectos", paretoLeyenda: "Contenedores con defecto",
+      paretoCap: "Contenedores con cada defecto y porcentaje acumulado. Clic en una barra para filtrar por defecto.",
+      def: "Defecto", defKpi: "Defecto principal", defKpiCant: "Cont. defecto principal",
+      parte: "Número de parte", partesKpi: true,
+      top: "Top 15 números de parte por NOK", topCap: "Partes con más contenedores NOK. Clic en una parte para filtrar.",
+      topCampo: "parte", topEnc: "Número de parte", validacion: false,
+      pie: "Cifras calculadas en vivo a partir de la hoja de Ficosa. Cada fila es un contenedor; STATUS vacío cuenta como OK."
+    },
+    arnes: {
+      insp: "Arneses inspeccionados", inspCorto: "Inspeccionados", ok: "OK a la primera",
+      malo: "Retrabajo", maloLargo: "Retrabajo OK", maloDesc: "Arneses retrabajados",
+      pareto: "Retrabajo por lado", paretoLeyenda: "Arneses retrabajados",
+      paretoCap: "Arneses retrabajados por lado y porcentaje acumulado. Clic en una barra para filtrar por lado.",
+      def: "Lado", defKpi: "Lado principal", defKpiCant: "Arneses del lado principal",
+      parte: "PKN", partesKpi: false,
+      top: "Comentarios más frecuentes", topCap: "Causas anotadas en los arneses retrabajados.",
+      topCampo: "comentarios", topEnc: "Comentario", validacion: false,
+      pie: "Cifras calculadas en vivo a partir de la hoja de Ficosa (pestaña Arnes). STATUS vacío = OK; OK RETRABAJO = se retrabajó y quedó bien."
+    }
+  };
+  var TX = TEXTOS.inspeccion;   // textos de la vista que se está viendo
+  var CLIENTES = [];            // lo que este usuario puede elegir (/api/clientes)
+  var sel = { cliente: "", vista: "" };
+  var GUARDADO = "tablero.seleccion";
+
+  function textosDe(vista) { return TEXTOS[vista] || TEXTOS.inspeccion; }
+  // "scrap" y "retrabajo" van en minúsculas dentro de una frase; "NOK" no.
+  function maloEnFrase() { return TX.malo === TX.malo.toUpperCase() ? TX.malo : TX.malo.toLowerCase(); }
+
+  // Pone las palabras de la vista en los títulos, filtros y leyendas.
+  function aplicarTextos(vista) {
+    TX = textosDe(vista);
+    var minus = maloEnFrase(), insp = TX.insp.toLowerCase();
+    $("lblParte").textContent = TX.parte;
+    $("fParte").placeholder = "Escribe o elige " + (TX.parte === "PKN" ? "un PKN" : "un número de parte") + "…";
+    $("lblDef").textContent = TX.def;
+    $("tPareto").textContent = TX.pareto;
+    $("cPareto").textContent = TX.paretoCap;
+    $("lgPareto").textContent = TX.paretoLeyenda;
+    $("cDia").textContent = "% " + minus + " por día sobre " + insp + " (últimos 31 días con captura). Cada día va de 6:00 a 5:59. Clic en un día para filtrar.";
+    $("cMes").textContent = "% " + minus + " por mes sobre " + insp + ". Clic en un mes para filtrar.";
+    $("cTurno").textContent = TX.inspCorto + " y " + minus + " por turno. Clic en un turno para filtrar.";
+    $("tTop").textContent = TX.top;
+    $("cTop").textContent = TX.topCap;
+    $("pieDer").textContent = TX.pie;
+    $("cardVal").hidden = !TX.validacion;
+    Array.prototype.forEach.call(document.querySelectorAll(".lgMalo"), function (el) { el.textContent = "% " + TX.malo; });
+    Array.prototype.forEach.call(document.querySelectorAll(".lgInsp"), function (el) { el.textContent = TX.inspCorto + " (fondo)"; });
+  }
+
+  function clienteActual() {
+    return CLIENTES.filter(function (c) { return c.clave === sel.cliente; })[0] || null;
+  }
+  function vistaActual() {
+    var c = clienteActual();
+    return c ? c.vistas.filter(function (v) { return v.clave === sel.vista; })[0] || null : null;
+  }
+
+  // Elige cliente y vista válidos: lo pedido, lo último que se usó o el primero.
+  function elegir(cliente, vista) {
+    var c = CLIENTES.filter(function (x) { return x.clave === cliente; })[0] || CLIENTES[0];
+    if (!c) { sel = { cliente: "", vista: "" }; return; }
+    var v = c.vistas.filter(function (x) { return x.clave === vista; })[0] || c.vistas[0];
+    sel = { cliente: c.clave, vista: v.clave };
+    try { localStorage.setItem(GUARDADO, JSON.stringify(sel)); } catch (e) { /* modo privado */ }
+  }
+
+  function montarSelector() {
+    var c = clienteActual();
+    var variosClientes = CLIENTES.length > 1, variasVistas = !!c && c.vistas.length > 1;
+    $("barraCliente").hidden = !(variosClientes || variasVistas);
+    $("cajaCliente").hidden = !variosClientes;
+    var select = $("selCliente");
+    while (select.options.length) select.remove(0);
+    CLIENTES.forEach(function (x) { select.add(new Option(x.nombre, x.clave)); });
+    select.value = sel.cliente;
+    poner($("vistas"), variasVistas ? c.vistas.map(function (v) {
+      return h("button", {
+        type: "button", "aria-pressed": v.clave === sel.vista ? "true" : "false",
+        onclick: function () { if (v.clave !== sel.vista) cambiar(sel.cliente, v.clave); }
+      }, v.nombre);
+    }) : null);
+    var v = vistaActual();
+    $("btnCsv").hidden = !!v && !v.excel;
+  }
+
+  function cambiar(cliente, vista) {
+    elegir(cliente, vista);
+    limpiarFiltros();
+    montarSelector();
+    cargar(false);
+  }
+  $("selCliente").addEventListener("change", function () { cambiar($("selCliente").value, ""); });
+
   // ---- estado ---------------------------------------------------------------
 
   var D = null;        // paquete de /api/datos
@@ -138,6 +252,11 @@
   var meses = [];
   var state = { anio: "", mes: "", dia: "", turno: "", parte: "", def: "" };
   var detLimit = 100;
+  var cargaN = 0;      // para descartar respuestas viejas al cambiar de cliente
+  // Copia en el navegador de cada vista ya cargada: al regresar a una vista
+  // vista hace menos de 5 minutos se muestra al instante, sin pedirla otra vez.
+  var COPIAS = {};
+  var COPIA_MS = 5 * 60 * 1000;
 
   function estado(texto, tipo) {
     var el = $("estado");
@@ -149,10 +268,29 @@
 
   // forzar = true (botón Actualizar): el servidor lee la hoja de Google de nuevo
   // en lugar de usar su copia de hasta 5 minutos. La recarga automática no fuerza.
-  function cargar(forzar) {
+  function consulta(extra) {
+    var q = {};
+    if (sel.cliente) { q.cliente = sel.cliente; q.vista = sel.vista; }
+    Object.keys(extra || {}).forEach(function (k) { q[k] = extra[k]; });
+    var partes = Object.keys(q).map(function (k) { return encodeURIComponent(k) + "=" + encodeURIComponent(q[k]); });
+    return partes.length ? "?" + partes.join("&") : "";
+  }
+
+  // forzar: botón Actualizar (el servidor relee Google).
+  // sinCopia: recarga automática (pide al servidor aunque haya copia aquí).
+  function cargar(forzar, sinCopia) {
+    var n = ++cargaN, llave = sel.cliente + "|" + sel.vista;
+    var copia = COPIAS[llave];
+    if (!forzar && !sinCopia && copia && Date.now() - copia.t < COPIA_MS) {
+      preparar(copia.paquete);
+      estado("");
+      render();
+      $("btnActualizar").disabled = false;
+      return Promise.resolve();
+    }
     estado(forzar ? "Leyendo la hoja de Google…" : "Cargando datos de la hoja…");
     $("btnActualizar").disabled = true;
-    return fetch(forzar ? "/api/datos?refrescar=1" : "/api/datos", { credentials: "same-origin", cache: "no-store" })
+    return fetch("/api/datos" + consulta(forzar ? { refrescar: 1 } : null), { credentials: "same-origin", cache: "no-store" })
       .then(function (r) {
         if (r.status === 401) { window.location.replace("/login"); return null; }
         if (!r.ok) {
@@ -163,48 +301,69 @@
         return r.json();
       })
       .then(function (paquete) {
-        if (!paquete) return;
+        if (!paquete || n !== cargaN) return;   // llegó tarde: ya se pidió otra vista
+        COPIAS[llave] = { paquete: paquete, t: Date.now() };
         preparar(paquete);
         estado("");
         render();
       })
       .catch(function (err) {
-        estado("No se pudieron cargar los datos: " + err.message, "error");
+        if (n === cargaN) estado("No se pudieron cargar los datos: " + err.message, "error");
       })
-      .then(function () { $("btnActualizar").disabled = false; });
+      .then(function () { if (n === cargaN) $("btnActualizar").disabled = false; });
   }
 
   function preparar(paquete) {
     D = paquete;
+    var vista = paquete.vista || "inspeccion";
+    aplicarTextos(vista);
+    var filasCrudas = paquete.filas || [];
+    if (vista === "arnes") {
+      // En Arnés el "pareto" es por lado: cada arnés retrabajado cuenta para su lado.
+      filasCrudas = filasCrudas.map(function (r) {
+        var copia = Object.assign({}, r);
+        copia.defectos = r.retrabajo ? [{ defecto: r.lado || "SIN LADO", cantidad: r.retrabajo }] : [];
+        return copia;
+      });
+      paquete.defectos = unicos([].concat.apply([], filasCrudas.map(function (r) { return r.defectos.map(function (d) { return d.defecto; }); })));
+    }
     DEF = paquete.defectos || [];
     TURNOS = paquete.turnos || [];
     PARTES = paquete.partes || [];
     var idx = {}; DEF.forEach(function (d, i) { idx[d] = i; });
 
-    ROWS = (paquete.filas || []).map(function (r) {
+    ROWS = filasCrudas.map(function (r) {
       // d[i] = piezas con el defecto i en este registro.
       var d = new Array(DEF.length).fill(0);
       (r.defectos || []).forEach(function (x) {
         var i = idx[x.defecto]; if (i !== undefined) d[i] += x.cantidad || 0;
       });
       var insp = r.insp || 0, nok = r.nok || 0;
+      // Lo que se mide en cada vista: scrap (HBPO), NOK (Ficosa) o retrabajo (Arnés).
+      var malo = vista === "arnes" ? (r.retrabajo || 0) : vista === "ficosa" ? nok : (r.scrap || 0);
       // "fecha" es el día de producción (de 6:00 a 5:59): con él se agrupa y
       // filtra todo el tablero. "fechaReal" es la fecha de captura de la hoja.
       var dia = r.dia_produccion || r.fecha;
       return {
         id: r.id, fecha: dia, fechaReal: r.fecha, anio: dia.slice(0, 4), mes: dia.slice(0, 7),
-        hora: r.hora || "", turno: r.turno || "", parte: r.parte || "", serial: r.serial || "",
-        insp: insp, nok: nok, scrap: r.scrap, rw: r.retrabajo, ok: r.ok,
+        hora: r.hora || "", turno: r.turno || "",
+        parte: (vista === "arnes" ? r.pkn : r.parte) || "", serial: r.serial || "",
+        pkn: r.pkn || "", status: r.status || "", lado: r.lado || "",
+        insp: insp, nok: nok, malo: malo, ok: vista === "arnes" ? insp - malo : (r.ok || 0),
         comentarios: r.comentarios || "", defectos: r.defectos || [], d: d,
-        val: nok > insp ? "REVISAR" : (insp === 0 ? "SIN INSPECCIÓN" : "OK")
+        val: !TX.validacion ? "OK" : nok > insp ? "REVISAR" : (insp === 0 ? "SIN INSPECCIÓN" : "OK")
       };
     });
 
     meses = unicos(ROWS.map(function (r) { return r.mes; }));
     llenarFiltros();
 
-    var titulo = "TABLERO DE CALIDAD — INSPECCIÓN " + (paquete.cliente || "");
-    $("titulo").textContent = titulo; document.title = "Tablero de Calidad — " + (paquete.cliente || "");
+    // HBPO: "INSPECCIÓN HBPO"; Ficosa: "FICOSA"; Arnés: "FICOSA · ARNÉS".
+    var v = vistaActual(), cliente = paquete.cliente || "";
+    var nombre = vista === "inspeccion" ? "INSPECCIÓN " + cliente
+      : cliente + (v && v.nombre.toUpperCase() !== cliente.toUpperCase() ? " · " + v.nombre : "");
+    $("titulo").textContent = "TABLERO DE CALIDAD — " + nombre.toUpperCase();
+    document.title = "Tablero de Calidad — " + nombre;
     if (ROWS.length) {
       var f0 = ROWS[0].fecha, f1 = ROWS[ROWS.length - 1].fecha;
       ROWS.forEach(function (r) { if (r.fecha < f0) f0 = r.fecha; if (r.fecha > f1) f1 = r.fecha; });
@@ -314,7 +473,7 @@
   // ---- KPIs ---------------------------------------------------------------------
 
   function renderKpis(F) {
-    var insp = suma(F, "insp"), ok = suma(F, "ok"), scrap = suma(F, "scrap"), rw = suma(F, "rw");
+    var insp = suma(F, "insp"), ok = suma(F, "ok"), scrap = suma(F, "malo");
     var pS = ratio(scrap, insp), ftt = ratio(ok, insp);
     var porDef = DEF.map(function (n, i) { return [n, F.reduce(function (a, r) { return a + r.d[i]; }, 0)]; })
       .sort(function (a, b) { return b[1] - a[1]; });
@@ -324,24 +483,24 @@
     var ultimo = F.length ? F.reduce(function (a, r) { return claveFechaHora(r) > claveFechaHora(a) ? r : a; }, F[0]) : null;
 
     var k = [
-      ["Piezas inspeccionadas", fmt(insp), fmt(F.length) + " registros", "hero accent"],
-      ["Piezas OK", fmt(ok), "", ""],
-      ["Scrap (pzs NOK)", fmt(scrap), "Piezas rechazadas", "accent"],
-      ["% Scrap", pct(pS), "", ""],
-      ["PPM Scrap", fmt(pS * 1e6), "Partes por millón", ""],
+      [TX.inspKpi || TX.insp, fmt(insp), fmt(F.length) + " registros", "hero accent"],
+      [TX.ok, fmt(ok), "", ""],
+      [TX.maloLargo, fmt(scrap), TX.maloDesc, "accent"],
+      ["% " + TX.malo, pct(pS), "", ""],
+      ["PPM " + TX.malo, fmt(pS * 1e6), "Partes por millón", ""],
       ["FTT (% OK)", pct(ftt), "First Time Through", ""],
-      ["Defecto principal", top[0], "Más piezas en el periodo", "small"],
-      ["Pzs defecto principal", fmt(top[1]), scrap ? pct(ratio(top[1], scrap), 1) + " del scrap" : "—", ""],
-      ["N° de partes distintas", fmt(partes), "", ""],
-      ["Filas a revisar", fmt(rev), "", rev ? "warn" : ""],
-      ["Último registro", ultimo ? fechaLbl(ultimo.fechaReal) : "—", ultimo ? (ultimo.hora + " · turno " + ultimo.turno) : "", "small"]
+      [TX.defKpi, top[0], "Más " + TX.insp.split(" ")[0].toLowerCase() + " en el periodo", "small"],
+      [TX.defKpiCant, fmt(top[1]), scrap ? pct(ratio(top[1], scrap), 1) + " del " + maloEnFrase() : "—", ""]
     ];
+    if (TX.partesKpi) k.push(["N° de partes distintas", fmt(partes), "", ""]);
+    if (TX.validacion) k.push(["Filas a revisar", fmt(rev), "", rev ? "warn" : ""]);
+    k.push(["Último registro", ultimo ? fechaLbl(ultimo.fechaReal) : "—", ultimo ? ((ultimo.hora ? ultimo.hora + " · " : "") + "turno " + ultimo.turno) : "", "small"]);
     poner($("kpis"), k.map(function (x) {
       var small = x[3].indexOf("small") !== -1;
       return h("div", { class: "kpi " + x[3].replace("small", "") },
         h("div", { class: "l" }, x[0]), h("div", { class: "v" + (small ? " small" : "") }, x[1]), h("div", { class: "d" }, x[2]));
     }));
-    return { insp: insp, ok: ok, scrap: scrap, rw: rw };
+    return { insp: insp, ok: ok, scrap: scrap };
   }
 
   // ---- Pareto -------------------------------------------------------------------
@@ -369,7 +528,7 @@
         svg.appendChild(conTip(s("path", {
           d: barra(x, y, bw, hh, 4, "up"), fill: activa ? "var(--s7)" : "var(--s1)", style: "cursor:pointer",
           onclick: function () { setFilter("def", String(d.i)); },
-          tip: { titulo: d.n, filas: [["Piezas", fmt(d.v)], ["% del total", pct(d.p, 1)], ["% acumulado", pct(d.acc, 1)]] }
+          tip: { titulo: d.n, filas: [[TX.insp.split(" ")[0], fmt(d.v)], ["% del total", pct(d.p, 1)], ["% acumulado", pct(d.acc, 1)]] }
         })));
         if (j < 3) svg.appendChild(s("text", { x: x + bw / 2, y: y - 5, "text-anchor": "middle", class: "lbl strong" }, fmt(d.v)));
         var lx = x + bw / 2, lbl = d.n.length > 14 ? d.n.slice(0, 13) + "…" : d.n;
@@ -383,7 +542,7 @@
       svg.appendChild(s("text", { x: mL + 4, y: y80 - 4, class: "lbl chica" }, "80%"));
       poner($("chPareto"), svg);
     }
-    poner($("tbPareto"), tabla(["Defecto", "Piezas", "% del total", "% acumulado"],
+    poner($("tbPareto"), tabla([TX.def, TX.insp.split(" ")[0], "% del total", "% acumulado"],
       data.map(function (d) {
         return filaClick([d.n, fmt(d.v), pct(d.p, 1), pct(d.acc, 1)], state.def === String(d.i), function () { setFilter("def", String(d.i)); });
       }), ["TOTAL", fmt(total), "100.0%", ""]));
@@ -393,7 +552,7 @@
 
   function serie(F, claves, clave) {
     var by = {}; claves.forEach(function (k) { by[k] = { k: k, insp: 0, scrap: 0, n: 0 }; });
-    F.forEach(function (r) { var b = by[r[clave]]; if (b) { b.insp += r.insp; b.scrap += r.scrap; b.n++; } });
+    F.forEach(function (r) { var b = by[r[clave]]; if (b) { b.insp += r.insp; b.scrap += r.malo; b.n++; } });
     return claves.map(function (k) { var b = by[k]; b.pS = ratio(b.scrap, b.insp); return b; });
   }
 
@@ -418,7 +577,7 @@
       svg.appendChild(conTip(s("rect", {
         x: X(j) - step / 2, y: mT, width: step, height: ch, fill: "transparent", style: "cursor:pointer",
         onclick: function () { setFilter(filtro, d.k); },
-        tip: { titulo: etiquetaLarga(d.k), filas: [["Inspeccionadas", fmt(d.insp)], ["Scrap", fmt(d.scrap) + " (" + pct(d.pS) + ")"], ["Registros", fmt(d.n)]] }
+        tip: { titulo: etiquetaLarga(d.k), filas: [[TX.inspCorto, fmt(d.insp)], [TX.malo, fmt(d.scrap) + " (" + pct(d.pS) + ")"], ["Registros", fmt(d.n)]] }
       })));
     });
     poner(contenedor, svg);
@@ -426,7 +585,7 @@
 
   function tablaTendencia(contenedor, data, etiquetaLarga, filtro, activo) {
     var T = { insp: suma(data, "insp"), scrap: suma(data, "scrap"), n: suma(data, "n") };
-    poner(contenedor, tabla(["Periodo", "Registros", "Inspeccionadas", "Scrap", "% Scrap"],
+    poner(contenedor, tabla(["Periodo", "Registros", TX.inspCorto, TX.malo, "% " + TX.malo],
       data.map(function (d) {
         return filaClick([etiquetaLarga(d.k), fmt(d.n), fmt(d.insp), fmt(d.scrap), pct(d.pS)], activo === d.k, function () { setFilter(filtro, d.k); });
       }), ["TOTAL", fmt(T.n), fmt(T.insp), fmt(T.scrap), pct(ratio(T.scrap, T.insp))]));
@@ -452,7 +611,7 @@
   function renderTurno(F) {
     var data = TURNOS.map(function (tn) {
       var R = F.filter(function (r) { return r.turno === tn; });
-      var insp = suma(R, "insp"), scrap = suma(R, "scrap");
+      var insp = suma(R, "insp"), scrap = suma(R, "malo");
       return { tn: tn, insp: insp, scrap: scrap, pS: ratio(scrap, insp), n: R.length };
     });
     var shown = data.filter(function (d) { return d.n > 0; });
@@ -469,7 +628,7 @@
         svg.appendChild(conTip(s("path", {
           d: barra(cx - bw / 2, mT + ch - hh, bw, hh, 4, "up"), fill: activa ? "var(--s7)" : "var(--s1)", style: "cursor:pointer",
           onclick: function () { setFilter("turno", d.tn); },
-          tip: { titulo: "Turno " + d.tn, filas: [["Inspeccionadas", fmt(d.insp)], ["Scrap", fmt(d.scrap) + " (" + pct(d.pS) + ")"], ["Registros", fmt(d.n)]] }
+          tip: { titulo: "Turno " + d.tn, filas: [[TX.inspCorto, fmt(d.insp)], [TX.malo, fmt(d.scrap) + " (" + pct(d.pS) + ")"], ["Registros", fmt(d.n)]] }
         })));
         if (d.pS > 0) svg.appendChild(s("text", { x: cx, y: mT + ch - hh - 5, "text-anchor": "middle", class: "lbl chica" }, pct(d.pS, 1)));
         svg.appendChild(s("text", { x: cx, y: mT + ch + 16, "text-anchor": "middle", class: "lbl" + (activa ? " strong" : "") }, d.tn));
@@ -477,7 +636,7 @@
       poner($("chTurno"), svg);
     }
     var T = { insp: suma(data, "insp"), scrap: suma(data, "scrap") };
-    poner($("tbTurno"), tabla(["Turno", "Registros", "Inspeccionadas", "Scrap", "% Scrap"],
+    poner($("tbTurno"), tabla(["Turno", "Registros", TX.inspCorto, TX.malo, "% " + TX.malo],
       data.map(function (d) {
         return filaClick([d.tn, fmt(d.n), fmt(d.insp), fmt(d.scrap), pct(d.pS)], state.turno === d.tn, function () { setFilter("turno", d.tn); });
       }), ["TOTAL", fmt(F.length), fmt(T.insp), fmt(T.scrap), pct(ratio(T.scrap, T.insp))]));
@@ -486,8 +645,13 @@
   // ---- Top 15 partes ---------------------------------------------------------------
 
   function renderTop(F, tot) {
-    var by = {};
-    F.forEach(function (r) { var b = by[r.parte] || (by[r.parte] = { p: r.parte, insp: 0, scrap: 0, n: 0 }); b.insp += r.insp; b.scrap += r.scrap; b.n++; });
+    // HBPO y Ficosa: por número de parte. Arnés: por comentario de los retrabajados.
+    var campo = TX.topCampo, filtra = campo === "parte", by = {};
+    var base = filtra ? F : F.filter(function (r) { return r.malo > 0 && r.comentarios; });
+    base.forEach(function (r) {
+      var key = filtra ? r.parte : r.comentarios.toUpperCase();
+      var b = by[key] || (by[key] = { p: key, insp: 0, scrap: 0, n: 0 }); b.insp += r.insp; b.scrap += r.malo; b.n++;
+    });
     var data = Object.keys(by).map(function (k) { var b = by[k]; b.pS = ratio(b.scrap, b.insp); b.share = ratio(b.scrap, tot.scrap); return b; })
       .sort(function (a, b) { return b.scrap - a.scrap || b.insp - a.insp; }).slice(0, 15);
     if (!data.length) {
@@ -500,17 +664,27 @@
       data.forEach(function (d, j) {
         var y = mT + rowH * j + 4, w = cw * d.scrap / max, activa = state.parte === d.p;
         svg.appendChild(conTip(s("rect", {
-          x: 0, y: y - 4, width: W, height: rowH, fill: activa ? "var(--s1-soft)" : "transparent", rx: 4, style: "cursor:pointer",
-          onclick: function () { setFilter("parte", d.p); },
-          tip: { titulo: d.p, filas: [["Inspeccionadas", fmt(d.insp)], ["Scrap", fmt(d.scrap) + " (" + pct(d.pS) + ")"], ["% del scrap total", pct(d.share, 1)], ["Registros", fmt(d.n)]] }
+          x: 0, y: y - 4, width: W, height: rowH, fill: activa ? "var(--s1-soft)" : "transparent", rx: 4, style: filtra ? "cursor:pointer" : null,
+          onclick: filtra ? function () { setFilter("parte", d.p); } : null,
+          tip: { titulo: d.p, filas: [[TX.inspCorto, fmt(d.insp)], [TX.malo, fmt(d.scrap) + " (" + pct(d.pS) + ")"], ["% del " + maloEnFrase() + " total", pct(d.share, 1)], ["Registros", fmt(d.n)]] }
         })));
-        svg.appendChild(s("text", { x: mL - 8, y: y + 11, "text-anchor": "end", class: "lbl" + (activa ? " strong" : ""), style: "pointer-events:none" }, d.p));
+        var etiqueta = d.p.length > 18 ? d.p.slice(0, 17) + "…" : d.p;
+        svg.appendChild(s("text", { x: mL - 8, y: y + 11, "text-anchor": "end", class: "lbl" + (activa ? " strong" : ""), style: "pointer-events:none" }, etiqueta));
         svg.appendChild(s("path", { d: barra(mL, y, w, 14, 4, "right"), fill: activa ? "var(--s7)" : "var(--s1)", style: "pointer-events:none" }));
-        svg.appendChild(s("text", { x: mL + w + 6, y: y + 11, class: "lbl strong", style: "pointer-events:none" }, fmt(d.scrap) + " · " + pct(d.pS, 1)));
+        svg.appendChild(s("text", { x: mL + w + 6, y: y + 11, class: "lbl strong", style: "pointer-events:none" }, fmt(d.scrap) + " · " + pct(filtra ? d.pS : d.share, 1)));
       });
       poner($("chTop"), svg);
     }
-    poner($("tbTop"), tabla(["#", "Número de parte", "Registros", "Inspeccionadas", "Scrap", "% Scrap", "% del scrap total"],
+    var m = maloEnFrase();
+    if (!filtra) {
+      // Comentarios: cuántos arneses retrabajados llevan cada uno.
+      poner($("tbTop"), tabla(["#", TX.topEnc, TX.maloDesc, "% del " + m + " total"],
+        data.map(function (d, j) {
+          return h("tr", null, h("td", null, String(j + 1)), h("td", { class: "texto" }, d.p), h("td", null, fmt(d.scrap)), h("td", null, pct(d.share, 1)));
+        })));
+      return;
+    }
+    poner($("tbTop"), tabla(["#", TX.topEnc, "Registros", TX.inspCorto, TX.malo, "% " + TX.malo, "% del " + m + " total"],
       data.map(function (d, j) {
         return filaClick([String(j + 1), h("td", { class: "izq" }, d.p), fmt(d.n), fmt(d.insp), fmt(d.scrap), pct(d.pS), pct(d.share, 1)],
           state.parte === d.p, function () { setFilter("parte", d.p); });
@@ -544,7 +718,7 @@
   }
 
   function pill(val) {
-    return h("span", { class: "pill " + (val === "OK" ? "ok" : val === "REVISAR" ? "rev" : "sin") }, val);
+    return h("span", { class: "pill " + (val === "OK" ? "ok" : (val === "REVISAR" || val === "NOK") ? "rev" : "sin") }, val);
   }
 
   // ---- Detalle ------------------------------------------------------------------------
@@ -553,6 +727,27 @@
     var rows = F.slice().sort(function (a, b) { return claveFechaHora(b).localeCompare(claveFechaHora(a)); }).slice(0, detLimit);
     $("detCap").textContent = fmt(F.length) + " registros en la selección · mostrando " + fmt(rows.length) + " (más recientes primero)";
     $("btnMore").style.display = F.length > detLimit ? "" : "none";
+    if (D && D.vista === "ficosa") {
+      poner($("tbDet"), tabla(["Fecha", "Hora", "Turno", "PKN", "Número de parte", "Status", "Defectos", "Lado", "Comentarios"],
+        rows.map(function (r) {
+          return h("tr", null,
+            h("td", null, fechaLbl(r.fechaReal)), h("td", null, r.hora), h("td", null, r.turno),
+            h("td", { class: "izq" }, r.pkn), h("td", { class: "izq" }, r.parte), h("td", null, pill(r.status)),
+            h("td", { class: "texto" }, r.defectos.map(function (d) { return d.defecto; }).join(", ")),
+            h("td", null, r.lado), h("td", { class: "texto" }, r.comentarios));
+        })));
+      return;
+    }
+    if (D && D.vista === "arnes") {
+      poner($("tbDet"), tabla(["Fecha", "Hora", "Turno", "PKN", "Status", "Lado", "Comentarios"],
+        rows.map(function (r) {
+          return h("tr", null,
+            h("td", null, fechaLbl(r.fechaReal)), h("td", null, r.hora), h("td", null, r.turno),
+            h("td", { class: "izq" }, r.pkn), h("td", null, pill(r.status)),
+            h("td", null, r.lado), h("td", { class: "texto" }, r.comentarios));
+        })));
+      return;
+    }
     var filas = rows.map(function (r) {
       var defs = r.defectos.map(function (d) { return d.defecto + (d.cantidad > 1 ? " ×" + d.cantidad : ""); }).join(", ");
       return h("tr", null,
@@ -588,9 +783,7 @@
       if (state.parte) q.parte = state.parte;
       if (state.def !== "") q.defecto = DEF[+state.def];
     }
-    var url = "/api/excel?" + Object.keys(q).map(function (k) {
-      return encodeURIComponent(k) + "=" + encodeURIComponent(q[k]);
-    }).join("&");
+    var url = "/api/excel" + consulta(q);
     $("csvDescargar").disabled = true;
     return fetch(url, { credentials: "same-origin" }).then(function (res) {
       if (res.status === 401) { window.location.replace("/login"); throw new Error("sesión"); }
@@ -698,11 +891,28 @@
     sincronizarControles();
     var F = filtrados();
     var tot = renderKpis(F);
-    renderPareto(F); renderDia(F); renderMes(F); renderTurno(F); renderTop(F, tot); renderVal(F);
+    renderPareto(F); renderDia(F); renderMes(F); renderTurno(F); renderTop(F, tot);
+    if (TX.validacion) renderVal(F);
     detLimit = 100; renderDet(F);
   }
 
-  cargar(false);
+  // Primero se pregunta qué clientes puede ver este usuario; luego se carga el
+  // último que eligió en este navegador (o el primero de su lista).
+  fetch("/api/clientes", { credentials: "same-origin", cache: "no-store" })
+    .then(function (r) {
+      if (r.status === 401) { window.location.replace("/login"); return null; }
+      return r.ok ? r.json() : [];
+    })
+    .catch(function () { return []; })
+    .then(function (lista) {
+      if (lista === null) return;
+      CLIENTES = lista || [];
+      var previo = {};
+      try { previo = JSON.parse(localStorage.getItem(GUARDADO) || "{}") || {}; } catch (e) { previo = {}; }
+      elegir(previo.cliente, previo.vista);
+      montarSelector();
+      cargar(false);
+    });
   // La caché del backend dura 5 minutos; recargar en ese ritmo mantiene el tablero al día.
-  setInterval(function () { cargar(false); }, 5 * 60 * 1000);
+  setInterval(function () { cargar(false, true); }, 5 * 60 * 1000);
 })();

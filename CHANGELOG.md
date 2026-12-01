@@ -5,6 +5,12 @@ con número tienen etiqueta en GitHub (pestaña *Tags*).
 
 ## Sin versión todavía
 
+- Fase 5 (Ficosa), paso D: el tablero muestra Ficosa. El administrador elige
+  el cliente arriba del tablero; Ficosa tiene dos vistas, **Ficosa** (por
+  contenedor: OK, NOK, % NOK, pareto de defectos, top de partes) y **Arnés**
+  (retrabajo, retrabajo por lado y comentarios más frecuentes). Cada usuario de
+  cliente ve solo lo suyo. El navegador recuerda la última vista elegida. El
+  Excel de Ficosa llega en el paso E (por ahora el botón no aparece ahí).
 - Fase 5 (Ficosa), paso C: usuarios por cliente en un archivo secreto
   `usuarios.json` (en Render, Secret File). Cada usuario ve solo sus clientes;
   el administrador de siempre (variables de entorno) sigue viendo todo.
