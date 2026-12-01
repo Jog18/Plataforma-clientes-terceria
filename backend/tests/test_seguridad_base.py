@@ -124,6 +124,9 @@ def correr_en_entorno(codigo: str, **variables) -> subprocess.CompletedProcess:
     # Proceso aparte: config se crea al importar, y así cada prueba ve su entorno.
     env = {k: v for k, v in os.environ.items()
            if k.upper() not in {"ENTORNO", "SECRET_KEY", "ADMIN_USUARIO", "ADMIN_HASH"}}
+    # Vacías a propósito: las variables del entorno ganan sobre el archivo
+    # .env, así la prueba no toma los secretos reales de tu .env local.
+    env.update({"SECRET_KEY": "", "ADMIN_USUARIO": "", "ADMIN_HASH": ""})
     env.update(variables)
     return subprocess.run([sys.executable, "-c", codigo], cwd=BACKEND, env=env,
                           capture_output=True, text=True)

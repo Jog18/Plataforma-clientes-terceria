@@ -5,6 +5,10 @@ con número tienen etiqueta en GitHub (pestaña *Tags*).
 
 ## Sin versión todavía
 
+- Fase 5 (Ficosa), paso A: el backend ya sabe limpiar las pestañas "Ficosa" y
+  "Arnes" del Sheet de Ficosa (`servicios/ficosa.py`). Todavía no se ve en el
+  tablero. Script `backend/scripts/probar_ficosa.py` para revisarlo contra la
+  hoja real.
 - Excel: el título de la gráfica de barras ya no tapa los números del eje.
 - Excel: nueva hoja "Resumen" después de la de datos, con KPIs, tabla OK/Scrap,
   tabla de defectos, gráfica de dona y gráfica de barras. Todo con fórmulas
