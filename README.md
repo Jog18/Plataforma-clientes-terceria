@@ -1,8 +1,10 @@
 # Plataforma Clientes Tercería
 
 Dashboard de calidad en tiempo real para clientes de inspección de tercería.
-Hoy muestra **HBPO**, leyendo en vivo (solo lectura) la hoja de Google Sheets
-que llena la app de captura.
+Hoy muestra **HBPO** y **Ficosa** (con sus vistas Ficosa y Arnés), leyendo en
+vivo (solo lectura) la hoja de Google Sheets que llena la app de captura de
+cada cliente. La información de cada cliente está separada: cada usuario de
+cliente ve solo lo suyo y el administrador elige el cliente arriba del tablero.
 
 ## Estado
 
@@ -12,14 +14,14 @@ que llena la app de captura.
 | 2 | Backend FastAPI (`/api/datos`) | Listo |
 | 3 | Inicio de sesión (admin), seguridad y dashboard que consume `/api/datos` | Listo |
 | 4 | Despliegue en Render: https://plataforma-qsb.onrender.com | Listo |
-| 5 | Varios clientes (usuarios por cliente, base de datos, histórico Grammer) | Pendiente |
+| 5 | Segundo cliente, Ficosa (vistas Ficosa y Arnés, usuarios por cliente, Excel) | Listo |
 
 El detalle de cada fase y de la seguridad está en `docs/plan-preliminar.md`;
 el despliegue en `docs/fase4-render.md`. Qué cambió en cada versión: `CHANGELOG.md`.
 
-Futuro: usuarios por cliente, varios clientes (histórico Grammer),
-base de datos relacional y permisos. La estructura del backend ya deja el
-lugar para cada uno.
+Futuro: base de datos con pantalla para administrar usuarios, registro de
+entradas e histórico de Grammer. La estructura del backend ya deja el lugar
+para cada uno.
 
 ## Estructura
 
@@ -28,9 +30,9 @@ backend/
   app/
     main.py            crea la app, registra routers, sirve /frontend
     config.py          configuración por variables de entorno / .env
-    clientes.py        catálogo de clientes (hoy solo HBPO)
+    clientes.py        catálogo de clientes y sus vistas (HBPO; Ficosa: Ficosa y Arnés)
     dependencias.py    Depends: usuario con sesión, cliente permitido, fuente
-    usuarios.py        de dónde salen los usuarios (hoy: el admin del .env)
+    usuarios.py        usuarios: admin del .env + usuarios de cliente de usuarios.json
     esquemas.py        modelos Pydantic (login, usuario)
     seguridad/
       contrasenas.py   hash y verificación Argon2id
@@ -39,17 +41,22 @@ backend/
       cabeceras.py     cabeceras HTTP de seguridad (CSP, HSTS, no-store...)
     routers/
       auth.py          POST /api/login, POST /api/logout, GET /api/yo
-      datos.py         GET /api/salud (pública), GET /api/datos (con sesión)
+      datos.py         GET /api/salud (pública); con sesión: /api/clientes, /api/datos, /api/excel
     fuentes/gsheets.py lectura de Google Sheets con caché
     servicios/
       inspeccion.py    limpieza de registros y reglas de negocio HBPO
       partes.py        estandarización de números de parte
+      ficosa.py        limpieza y reglas de negocio de Ficosa y Arnés
+      excel.py         descarga en Excel (formato estándar para todos los clientes)
   scripts/
     probar_conexion.py prueba rápida de acceso a la hoja
+    probar_ficosa.py   totales de Ficosa y Arnés leídos de la hoja real
     servidor_demo.py   dashboard con datos inventados, sin llave de Google
-    crear_hash.py      genera el hash del admin y la SECRET_KEY
+    crear_hash.py      genera el hash del admin, la SECRET_KEY y entradas de usuarios.json
   tests/               pruebas automáticas (pytest backend/tests)
   credenciales.json    llave del robot (NO se sube, está en .gitignore)
+  usuarios.json        usuarios de cliente con su hash (NO se sube, está en .gitignore)
+  usuarios.ejemplo.json  plantilla de usuarios.json (sin contraseñas reales)
 frontend/
   index.html           dashboard (KPIs, pareto, tendencias, turnos, partes, detalle)
   login.html           pantalla de inicio de sesión
@@ -84,7 +91,10 @@ uvicorn app.main:app --reload --app-dir backend
   del `.env`); después, el dashboard.
 - http://127.0.0.1:8000/api/salud: el servidor está vivo.
 - http://127.0.0.1:8000/docs: documentación interactiva.
+- http://127.0.0.1:8000/api/clientes: clientes y vistas que puede ver el usuario.
 - http://127.0.0.1:8000/api/datos: registros limpios de la hoja (necesita sesión).
+  Sin parámetros entrega HBPO; `?cliente=ficosa` y `?cliente=ficosa&vista=arnes`
+  entregan Ficosa. Si el usuario pide un cliente que no le toca, responde 403.
   Con `?refrescar=1` (lo usa el botón Actualizar) se lee la hoja de nuevo en
   vez de usar la copia de 5 min, con un mínimo de `REFRESCO_MINIMO_SEGUNDOS`
   (10 por defecto) entre lecturas para no agotar la cuota de Google.
@@ -111,6 +121,49 @@ como Lector con el correo de la cuenta de servicio.
   los registros por día del tablero; las columnas FECHA y HORA son de captura y
   FECHA DE PRODUCCION es la fecha en que se produjo el lote, tal como viene en la
   hoja.
+
+## Reglas de negocio Ficosa
+
+El Sheet de Ficosa (`FICOSA_SHEET_ID`) se lee con la misma llave del robot.
+Ahí cada fila es un escaneo, así que los conteos salen de contar filas
+(`servicios/ficosa.py`).
+
+- **Vista Ficosa** (pestaña "Ficosa"): cada fila es un contenedor
+  (`UNIDADES_POR_FILA`, por si después se cuenta por pieza). STATUS vacío u
+  `OK` = OK; `NOK` = NOK (en pantalla se llama NOK). % NOK = NOK ÷
+  inspeccionados.
+- ISSUE es el defecto: mayúsculas, correcciones en `CORRECCIONES_DEFECTO`
+  (`PIEL NARANJA` → `PIEL DE NARANJA`, `RAYON` → `RAYÓN`...); si trae varios
+  separados por coma, cuenta uno para cada defecto.
+- Número de parte: mayúsculas sin espacios; si viene vacío se toma del SCAN QR
+  (entre el 3er y 4to `_`); si tampoco, `SIN PARTE`. Excepciones en
+  `CORRECCIONES_PARTE`. Las partes sin letra (`8MB8574109B9`) se dejan como
+  número aparte.
+- **Vista Arnés** (pestaña "Arnes"): cada fila es un arnés. STATUS vacío = OK;
+  `OK RETRABAJO` = se retrabajó y quedó bien. La hora viene en 12 h
+  (`6:47:43 a.m.`) y se pasa a 24 h. La causa viene en COMENTARIOS.
+- Turnos y día de producción igual que HBPO (`1°` se muestra como `1ro`). Si la
+  HORA viene vacía, el registro cuenta para la FECHA tal como viene.
+- Excel: el mismo formato estándar de HBPO. SERIAL = PKN; SCRAP = contenedores
+  NOK; en Arnés las columnas de defecto son `RETRABAJO <lado>` y SCRAP queda en
+  0. Máximo `EXCEL_MAX_FILAS` (10,000) registros por archivo para no agotar la
+  memoria de Render.
+- La pestaña "Export" es control de la app y se ignora.
+
+## Usuarios por cliente
+
+- El administrador sale de `ADMIN_USUARIO` y `ADMIN_HASH` (variables de
+  entorno) y ve todos los clientes con un selector.
+- Los usuarios de cliente viven en el archivo `usuarios.json` (ruta en
+  `USUARIOS_ARCHIVO`; en local `backend/usuarios.json`, en Render el Secret
+  File `/etc/secrets/usuarios.json`). Cada uno solo ve sus clientes; la
+  separación la hace el servidor (403), no la pantalla.
+- Para agregar un usuario:
+  `python backend/scripts/crear_hash.py --usuario ficosa --cliente ficosa`
+  pide la contraseña e imprime una línea JSON. Esa línea va completa dentro de
+  `{"usuarios": [ ... ]}` (ver `backend/usuarios.ejemplo.json`; varias entradas
+  se separan con coma). El servidor relee el archivo cuando cambia; en Render,
+  al guardar el Secret File el servicio se vuelve a publicar.
 
 ## Pruebas
 
@@ -153,6 +206,10 @@ El servicio se describe en `render.yaml`. Render publica solo desde `main` y
    (el hash se pega sin comillas).
 3. En el servicio, *Environment → Secret Files*, sube la llave del robot con
    el nombre `credenciales.json` (queda en `/etc/secrets/credenciales.json`).
+   Para los usuarios de cliente, agrega otro Secret File `usuarios.json` con el
+   contenido de tu `backend/usuarios.json` (`USUARIOS_ARCHIVO` ya viene en
+   `render.yaml`; si no aparece en *Environment*, agrégala con el valor
+   `/etc/secrets/usuarios.json`).
 4. Revisa `https://<servicio>.onrender.com/api/salud` y entra con el login.
 
 Plan gratuito: el servicio se duerme tras 15 min sin visitas y la siguiente
