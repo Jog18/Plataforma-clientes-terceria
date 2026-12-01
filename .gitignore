@@ -1,5 +1,6 @@
 # Llaves y secretos: NUNCA se suben a GitHub
 backend/*.json
+!backend/usuarios.ejemplo.json
 credenciales*.json
 .env
 

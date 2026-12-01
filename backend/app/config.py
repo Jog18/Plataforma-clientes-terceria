@@ -61,6 +61,10 @@ class Config(BaseSettings):
     admin_usuario: str = ""
     admin_hash: str = ""
 
+    # Archivo con los usuarios de cada cliente (Fase 5). En Render es un
+    # Secret File: /etc/secrets/usuarios.json. Si no existe, solo entra el admin.
+    usuarios_archivo: Path = RAIZ_PROYECTO / "backend" / "usuarios.json"
+
     # Duración de la sesión y límite de intentos fallidos de login.
     sesion_horas: int = 8
     intentos_maximos: int = 5
@@ -101,7 +105,7 @@ class Config(BaseSettings):
                 raise ValueError("ADMIN_HASH no es un hash Argon2id válido.")
         return self
 
-    @field_validator("credenciales")
+    @field_validator("credenciales", "usuarios_archivo")
     @classmethod
     def _ruta_desde_la_raiz(cls, ruta: Path) -> Path:
         # Si en .env pones una ruta relativa (backend/credenciales.json), se

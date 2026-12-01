@@ -1,0 +1,16 @@
+{
+  "usuarios": [
+    {
+      "usuario": "ficosa",
+      "rol": "cliente",
+      "clientes": ["ficosa"],
+      "hash": "PEGA-AQUI-EL-HASH-DE-crear_hash.py"
+    },
+    {
+      "usuario": "hbpo",
+      "rol": "cliente",
+      "clientes": ["hbpo"],
+      "hash": "PEGA-AQUI-EL-HASH-DE-crear_hash.py"
+    }
+  ]
+}
