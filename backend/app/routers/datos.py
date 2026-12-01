@@ -6,6 +6,9 @@ registra en la app. Las rutas de login viven en routers/auth.py.
 /api/datos y /api/excel exigen sesión: `obtener_cliente` depende de `usuario_actual`, que
 responde 401 si no hay cookie válida. /api/salud sigue pública porque Render
 la usa para vigilar el servicio.
+
+Cliente y vista se eligen con ?cliente=ficosa&vista=arnes. Sin ellos se
+entrega HBPO, como siempre. /api/clientes dice qué puede elegir cada usuario.
 """
 
 from datetime import date
@@ -13,12 +16,18 @@ from datetime import date
 import gspread
 from fastapi import APIRouter, Depends, HTTPException, Response
 
-from app.clientes import Cliente
+from app.clientes import Cliente, Vista
 from app.config import config
-from app.dependencias import obtener_cliente, obtener_fuente
+from app.dependencias import (
+    clientes_visibles,
+    obtener_cliente,
+    obtener_fuente,
+    obtener_vista,
+    usuario_actual,
+)
 from app.fuentes.gsheets import FuenteGoogleSheets
 from app.servicios import excel as reporte_excel
-from app.servicios import inspeccion
+from app.usuarios import Usuario
 
 router = APIRouter(prefix="/api", tags=["datos"])
 
@@ -29,10 +38,24 @@ def salud():
     return {"estado": "ok"}
 
 
+@router.get("/clientes")
+def clientes(usuario: Usuario = Depends(usuario_actual)):
+    """Los clientes y vistas que este usuario puede elegir (para el selector)."""
+    return [
+        {
+            "clave": c.clave,
+            "nombre": c.nombre,
+            "vistas": [{"clave": v.clave, "nombre": v.nombre} for v in c.vistas],
+        }
+        for c in clientes_visibles(usuario)
+    ]
+
+
 @router.get("/datos")
 def datos(
     refrescar: bool = False,
     cliente: Cliente = Depends(obtener_cliente),
+    vista: Vista = Depends(obtener_vista),
     fuente: FuenteGoogleSheets = Depends(obtener_fuente),
 ):
     """Paquete completo de registros limpios para el dashboard.
@@ -43,8 +66,10 @@ def datos(
     """
     if refrescar:
         fuente.refrescar(config.refresco_minimo_segundos)
-    paquete = _leer_paquete(cliente, fuente)
+    paquete = _leer_paquete(vista, fuente)
     paquete["cliente"] = cliente.nombre
+    paquete["clave_cliente"] = cliente.clave
+    paquete["vista"] = vista.clave
     return paquete
 
 
@@ -56,15 +81,18 @@ def excel(
     parte: str = "",
     defecto: str = "",
     cliente: Cliente = Depends(obtener_cliente),
+    vista: Vista = Depends(obtener_vista),
     fuente: FuenteGoogleSheets = Depends(obtener_fuente),
 ):
     """Reporte en Excel de un día o rango de días de producción (6:00 a 5:59).
 
     turno, parte y defecto son los filtros opcionales del tablero.
     """
+    if not vista.excel:
+        raise HTTPException(status_code=400, detail="La descarga en Excel de esta vista todavía no está lista.")
     if hasta < desde:
         raise HTTPException(status_code=400, detail="La fecha final es anterior a la inicial.")
-    paquete = _leer_paquete(cliente, fuente)
+    paquete = _leer_paquete(vista, fuente)
     filas = reporte_excel.filtrar(paquete["filas"], desde.isoformat(), hasta.isoformat(),
                                   turno, parte, defecto)
     contenido = reporte_excel.armar_libro(filas, paquete["defectos"], cliente.nombre)
@@ -78,15 +106,14 @@ def excel(
     )
 
 
-def _leer_paquete(cliente: Cliente, fuente: FuenteGoogleSheets) -> dict:
-    """Lee las dos pestañas del cliente y regresa el paquete de filas limpias."""
+def _leer_paquete(vista: Vista, fuente: FuenteGoogleSheets) -> dict:
+    """Lee las pestañas de la vista y regresa el paquete de filas limpias."""
     try:
-        filas_insp = fuente.leer_tabla(cliente.pestana_inspeccion)
-        filas_def = fuente.leer_tabla(cliente.pestana_defectos)
+        tablas = [fuente.leer_tabla(pestana) for pestana in vista.pestanas]
     except FileNotFoundError as error:
         raise HTTPException(status_code=500, detail=str(error))
     except gspread.exceptions.WorksheetNotFound as error:
         raise HTTPException(status_code=500, detail=f"No existe la pestaña {error}")
     except gspread.exceptions.APIError as error:
         raise HTTPException(status_code=502, detail=f"Google respondió con error: {error}")
-    return inspeccion.construir_paquete(filas_insp, filas_def)
+    return vista.construir(*tablas)

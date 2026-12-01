@@ -1,22 +1,43 @@
-"""Catálogo de clientes.
+"""Catálogo de clientes y sus vistas.
 
-Hoy solo existe HBPO. Cuando entre otro cliente se agrega una entrada aquí
-(con su hoja y sus pestañas) y el resto del backend ya sabe qué hacer.
-Más adelante este catálogo puede vivir en una base de datos.
+Cada cliente tiene un Google Sheet y una o más "vistas". Una vista es un
+tablero: qué pestañas se leen y qué función las limpia.
+
+    HBPO    1 vista:  inspeccion (pestañas "Inspeccion HBPO" + "Detalle Defectos")
+    Ficosa  2 vistas: ficosa (pestaña "Ficosa") y arnes (pestaña "Arnes")
+
+Para agregar un cliente nuevo se agrega una entrada en CLIENTES. Más adelante
+este catálogo puede vivir en una base de datos.
 """
 
 from dataclasses import dataclass
+from typing import Callable
 
 from app.config import config
+from app.servicios import ficosa, inspeccion
+
+
+@dataclass(frozen=True)
+class Vista:
+    clave: str                       # para URLs: ?vista=arnes
+    nombre: str                      # como se muestra en el botón
+    pestanas: tuple[str, ...]        # pestañas del Sheet, en el orden que espera `construir`
+    construir: Callable[..., dict]   # recibe las filas de cada pestaña y regresa el paquete
+    excel: bool = False              # ¿ya tiene descarga en Excel?
 
 
 @dataclass(frozen=True)
 class Cliente:
-    clave: str               # identificador corto, para URLs y sesiones
+    clave: str               # identificador corto, para URLs y permisos
     nombre: str              # como se muestra en pantalla
     sheet_id: str
-    pestana_inspeccion: str
-    pestana_defectos: str
+    vistas: tuple[Vista, ...]
+
+    def vista(self, clave: str | None = None) -> Vista | None:
+        """La vista pedida, o la primera si no se pide ninguna."""
+        if not clave:
+            return self.vistas[0]
+        return next((v for v in self.vistas if v.clave == clave), None)
 
 
 CLIENTES: dict[str, Cliente] = {
@@ -24,8 +45,26 @@ CLIENTES: dict[str, Cliente] = {
         clave="hbpo",
         nombre="HBPO",
         sheet_id=config.sheet_id,
-        pestana_inspeccion=config.pestana_inspeccion,
-        pestana_defectos=config.pestana_defectos,
+        vistas=(
+            Vista(
+                clave="inspeccion",
+                nombre="Inspección",
+                pestanas=(config.pestana_inspeccion, config.pestana_defectos),
+                construir=inspeccion.construir_paquete,
+                excel=True,
+            ),
+        ),
+    ),
+    "ficosa": Cliente(
+        clave="ficosa",
+        nombre="Ficosa",
+        sheet_id=config.ficosa_sheet_id,
+        vistas=(
+            Vista(clave="ficosa", nombre="Ficosa", pestanas=("Ficosa",),
+                  construir=ficosa.construir_paquete_ficosa),
+            Vista(clave="arnes", nombre="Arnés", pestanas=("Arnes",),
+                  construir=ficosa.construir_paquete_arnes),
+        ),
     ),
 }
 
