@@ -21,6 +21,10 @@ services:
         value: produccion
       - key: CREDENCIALES
         value: /etc/secrets/credenciales.json
+      # Usuarios de cada cliente: Secret File llamado usuarios.json (Fase 5).
+      # Si no se sube, solo entra el administrador.
+      - key: USUARIOS_ARCHIVO
+        value: /etc/secrets/usuarios.json
       - key: SECRET_KEY
         sync: false
       - key: ADMIN_USUARIO

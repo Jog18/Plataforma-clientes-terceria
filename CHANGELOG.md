@@ -5,6 +5,10 @@ con número tienen etiqueta en GitHub (pestaña *Tags*).
 
 ## Sin versión todavía
 
+- Fase 5 (Ficosa), paso C: usuarios por cliente en un archivo secreto
+  `usuarios.json` (en Render, Secret File). Cada usuario ve solo sus clientes;
+  el administrador de siempre (variables de entorno) sigue viendo todo.
+  `crear_hash.py --usuario ficosa --cliente ficosa` genera la entrada.
 - Fase 5 (Ficosa), paso B: la API elige cliente y vista con
   `?cliente=ficosa&vista=arnes`; sin parámetros sigue entregando HBPO. Nueva
   ruta `/api/clientes`. El servidor responde 403 si un usuario pide un cliente
