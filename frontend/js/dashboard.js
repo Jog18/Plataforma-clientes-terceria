@@ -253,6 +253,10 @@
   var state = { anio: "", mes: "", dia: "", turno: "", parte: "", def: "" };
   var detLimit = 100;
   var cargaN = 0;      // para descartar respuestas viejas al cambiar de cliente
+  // Copia en el navegador de cada vista ya cargada: al regresar a una vista
+  // vista hace menos de 5 minutos se muestra al instante, sin pedirla otra vez.
+  var COPIAS = {};
+  var COPIA_MS = 5 * 60 * 1000;
 
   function estado(texto, tipo) {
     var el = $("estado");
@@ -272,8 +276,18 @@
     return partes.length ? "?" + partes.join("&") : "";
   }
 
-  function cargar(forzar) {
-    var n = ++cargaN;
+  // forzar: botón Actualizar (el servidor relee Google).
+  // sinCopia: recarga automática (pide al servidor aunque haya copia aquí).
+  function cargar(forzar, sinCopia) {
+    var n = ++cargaN, llave = sel.cliente + "|" + sel.vista;
+    var copia = COPIAS[llave];
+    if (!forzar && !sinCopia && copia && Date.now() - copia.t < COPIA_MS) {
+      preparar(copia.paquete);
+      estado("");
+      render();
+      $("btnActualizar").disabled = false;
+      return Promise.resolve();
+    }
     estado(forzar ? "Leyendo la hoja de Google…" : "Cargando datos de la hoja…");
     $("btnActualizar").disabled = true;
     return fetch("/api/datos" + consulta(forzar ? { refrescar: 1 } : null), { credentials: "same-origin", cache: "no-store" })
@@ -288,6 +302,7 @@
       })
       .then(function (paquete) {
         if (!paquete || n !== cargaN) return;   // llegó tarde: ya se pidió otra vista
+        COPIAS[llave] = { paquete: paquete, t: Date.now() };
         preparar(paquete);
         estado("");
         render();
@@ -899,5 +914,5 @@
       cargar(false);
     });
   // La caché del backend dura 5 minutos; recargar en ese ritmo mantiene el tablero al día.
-  setInterval(function () { cargar(false); }, 5 * 60 * 1000);
+  setInterval(function () { cargar(false, true); }, 5 * 60 * 1000);
 })();
