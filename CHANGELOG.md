@@ -5,6 +5,10 @@ con número tienen etiqueta en GitHub (pestaña *Tags*).
 
 ## Sin versión todavía
 
+- Fase 5 (Ficosa), paso B: la API elige cliente y vista con
+  `?cliente=ficosa&vista=arnes`; sin parámetros sigue entregando HBPO. Nueva
+  ruta `/api/clientes`. El servidor responde 403 si un usuario pide un cliente
+  que no le toca. Las respuestas grandes van comprimidas (GZip).
 - Fase 5 (Ficosa), paso A: el backend ya sabe limpiar las pestañas "Ficosa" y
   "Arnes" del Sheet de Ficosa (`servicios/ficosa.py`). Todavía no se ve en el
   tablero. Script `backend/scripts/probar_ficosa.py` para revisarlo contra la

@@ -27,6 +27,9 @@ class Config(BaseSettings):
     # ID de la hoja "prueba" de HBPO. No es secreto: sin el robot no sirve.
     sheet_id: str = "1Bmzr7_F1GXc7204Jtu8rtUkE7RaxsGFsjGSPDR-f-GA"
 
+    # ID del Sheet de Ficosa (Fase 5). Mismo robot, misma llave.
+    ficosa_sheet_id: str = "1_auouPK8njBC0SGT4fOjjfnpQTksP04b3bd7So1R_SU"
+
     # Llave JSON del robot. En Render será un "Secret File" y aquí se pone su ruta.
     credenciales: Path = RAIZ_PROYECTO / "backend" / "credenciales.json"
 

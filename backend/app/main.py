@@ -10,6 +10,7 @@ Luego abre http://127.0.0.1:8000/docs para probar las rutas (en producción
 from pathlib import Path
 
 from fastapi import Depends, FastAPI
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -27,6 +28,10 @@ app = FastAPI(
     redoc_url=None if config.produccion else "/redoc",
     openapi_url=None if config.produccion else "/openapi.json",
 )
+
+# Comprime las respuestas grandes (Ficosa manda ~35 mil filas): el JSON baja
+# de varios MB a unos cientos de KB.
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 # Cabeceras de seguridad en todas las respuestas (ver seguridad/cabeceras.py).
 app.add_middleware(CabecerasSeguridad, produccion=config.produccion)
