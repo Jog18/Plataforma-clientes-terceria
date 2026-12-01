@@ -92,6 +92,10 @@ CORRECCIONES_PARTE: dict[str, str] = {
 }
 
 
+# Cuando ni la columna ni el QR traen número de parte (Jesús, 2026-11-30).
+SIN_PARTE = "SIN PARTE"
+
+
 def parte_del_qr(qr: str) -> str:
     """El QR trae el número de parte entre el 3er y 4to '_':
     'KLT20_2844_2613539160_ 8MC 857 410 C  9B9_0000339974_...' -> ' 8MC 857 410 C  9B9'."""
@@ -101,11 +105,12 @@ def parte_del_qr(qr: str) -> str:
 
 def estandarizar_parte_ficosa(texto: str, qr: str = "") -> str:
     """Mayúsculas y sin espacios: ' 8MB 857 410 G  9B9' -> '8MB857410G9B9'.
-    Si viene vacío, se toma del QR."""
+    Si viene vacío, se toma del QR; si tampoco, queda "SIN PARTE".
+    Las partes sin letra ('8MB8574109B9') se dejan como un número aparte."""
     parte = re.sub(r"\s+", "", texto or "").upper()
     if not parte:
         parte = re.sub(r"\s+", "", parte_del_qr(qr)).upper()
-    return CORRECCIONES_PARTE.get(parte, parte)
+    return CORRECCIONES_PARTE.get(parte, parte) or SIN_PARTE
 
 
 # ---- defectos ---------------------------------------------------------------------

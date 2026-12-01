@@ -56,7 +56,8 @@ def test_partes(crudo, esperado):
 
 def test_parte_vacia_se_toma_del_qr():
     assert estandarizar_parte_ficosa("", QR) == "8MC857410C9B9"
-    assert estandarizar_parte_ficosa("", "QR raro") == ""
+    assert estandarizar_parte_ficosa("", "QR raro") == "SIN PARTE"
+    assert estandarizar_parte_ficosa("", "") == "SIN PARTE"
 
 
 @pytest.mark.parametrize("crudo, esperado", [
