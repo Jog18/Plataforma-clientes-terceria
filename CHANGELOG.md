@@ -5,6 +5,8 @@ con número tienen etiqueta en GitHub (pestaña *Tags*).
 
 ## Sin versión todavía
 
+- Fase 5 (Ficosa), paso F: README con las reglas de negocio de Ficosa y Arnés,
+  cómo agregar usuarios de cliente y el Secret File `usuarios.json` en Render.
 - Fase 5 (Ficosa), paso E: Descargar Excel también en Ficosa y Arnés, con el
   mismo formato estándar de HBPO (hoja de datos + Resumen). SERIAL = PKN;
   SCRAP = contenedores NOK; en Arnés las columnas de defecto son "RETRABAJO
