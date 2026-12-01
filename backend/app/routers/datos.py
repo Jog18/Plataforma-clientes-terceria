@@ -45,7 +45,11 @@ def clientes(usuario: Usuario = Depends(usuario_actual)):
         {
             "clave": c.clave,
             "nombre": c.nombre,
+<<<<<<< HEAD
             "vistas": [{"clave": v.clave, "nombre": v.nombre, "excel": v.excel is not None} for v in c.vistas],
+=======
+            "vistas": [{"clave": v.clave, "nombre": v.nombre, "excel": v.excel} for v in c.vistas],
+>>>>>>> 3840ca6f94819e44ac0ef4ed0600f53e01f7c81b
         }
         for c in clientes_visibles(usuario)
     ]
