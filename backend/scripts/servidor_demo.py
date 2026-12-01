@@ -62,18 +62,59 @@ def filas_demo(dias: int = 70, semilla: int = 7) -> tuple[list[dict], list[dict]
     return insp, defs
 
 
+PARTES_FICOSA = [" 8MB 857 410 G  9B9", " 8MB 857 410 L  9B9", " 8MC 857 410 C  9B9", " 8MB 857 409 G  9B9"]
+ISSUES_FICOSA = ["RAYON", "MARCA DE FOAM", "ESTRUCTURA", "Piel de naranja", "GRUMO", "HERVIDO , Piel de Naranja"]
+COMENTARIOS_ARNES = ["mal puesto por producción", "Invertido el arnes por producción", "producción lo coloco mal"]
+
+
+def filas_ficosa_demo(dias: int = 70, semilla: int = 11) -> tuple[list[dict], list[dict]]:
+    """Filas con la forma de las pestañas "Ficosa" y "Arnes" (una por escaneo)."""
+    azar = random.Random(semilla)
+    ficosa, arnes = [], []
+    for d in range(dias):
+        fecha = (date.today() - timedelta(days=dias - d)).strftime("%d/%m/%Y")
+        for turno in ("1°", "2°", "3°"):
+            for _ in range(azar.randint(20, 60)):
+                nok = azar.random() < 0.02
+                hora = f"{azar.randint(6, 23)}:{azar.randint(0, 59):02d}:00" if azar.random() > 0.15 else ""
+                parte = azar.choice(PARTES_FICOSA)
+                ficosa.append({
+                    "FECHA": fecha, "TURNO": turno, "HORA": hora,
+                    "SCAN QR": f"KLT{azar.randint(1, 30):02d}_1_{azar.randint(10**9, 10**10)}_{parte}_0_0",
+                    "PKN": str(azar.randint(10**9, 10**10)), "SECUENCIA": "", "N° DE PARTE": parte,
+                    "STATUS": "NOK" if nok else azar.choice(["", "", "", "OK"]),
+                    "ISSUE": azar.choice(ISSUES_FICOSA) if nok else "", "LADO": "", "COMENTARIOS": "",
+                })
+            for _ in range(azar.randint(2, 8)):
+                retrabajo = azar.random() < 0.08
+                h = azar.randint(1, 12)
+                arnes.append({
+                    "FECHA": fecha, "TURNO": turno, "HORA": f"{h}:{azar.randint(0, 59):02d}:00 {azar.choice(['a.m.', 'p.m.'])}",
+                    "PKN": str(azar.randint(10**13, 10**14)), "STATUS": "OK RETRABAJO" if retrabajo else "",
+                    "LADO": azar.choice(["RH", "LH", "RH/LH"]) if retrabajo else "",
+                    "COMENTARIOS": azar.choice(COMENTARIOS_ARNES) if retrabajo else "",
+                })
+    return ficosa, arnes
+
+
 class FuenteDemo:
     def __init__(self):
         self.insp, self.defs = filas_demo()
+        self.ficosa, self.arnes = filas_ficosa_demo()
 
     def leer_tabla(self, pestana: str) -> list[dict]:
+        if pestana == "Ficosa":
+            return self.ficosa
+        if pestana == "Arnes":
+            return self.arnes
         return self.defs if "Defectos" in pestana else self.insp
 
     def refrescar(self, min_segundos: float = 10) -> bool:
         return True  # los datos de demo no vienen de ninguna parte
 
 
-app.dependency_overrides[dependencias.obtener_fuente] = lambda: FuenteDemo()
+_demo = FuenteDemo()
+app.dependency_overrides[dependencias.obtener_fuente] = lambda: _demo
 
 if __name__ == "__main__":
     puerto = int(os.environ.get("PUERTO", "8000"))
